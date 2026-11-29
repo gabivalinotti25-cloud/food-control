@@ -4,6 +4,7 @@ import { verificarLimite } from "../middleware/limites.js";
 import {
   crearPedido,
   listarPedidos,
+  actualizarPedido,
   eliminarPedido,
 } from "../controllers/pedidosController.js";
 
@@ -11,6 +12,7 @@ const router = Router();
 
 router.post("/", authMiddleware, verificarLimite("pedidos"), crearPedido);
 router.get("/", authMiddleware, listarPedidos);
+router.put("/:id", authMiddleware, actualizarPedido);
 router.delete("/:id", authMiddleware, eliminarPedido);
 
 export default router;

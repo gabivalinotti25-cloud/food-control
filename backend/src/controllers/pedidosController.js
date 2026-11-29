@@ -132,6 +132,102 @@ export async function listarPedidos(req, res) {
   }
 }
 
+export async function actualizarPedido(req, res) {
+  try {
+    const { id } = req.params;
+    const { clienteId, formaPago, estadoPago, detalles } = req.body;
+
+    const pedido = await prisma.pedido.findFirst({
+      where: { id: Number(id), negocioId: req.negocioId || 1 },
+      include: { pago: true, detalles: true },
+    });
+
+    if (!pedido) {
+      return res.status(404).json({ error: "Pedido no encontrado" });
+    }
+
+    const totalPedido = calcularTotal(detalles, null);
+    if (totalPedido <= 0) {
+      return res.status(400).json({ error: "El total debe ser mayor a 0" });
+    }
+
+    // Si cambia el estado de pago, ajustar movimientos de cuenta
+    if (pedido.estadoPago !== estadoPago) {
+      if (pedido.estadoPago === "PENDIENTE" && estadoPago === "PAGADO") {
+        // Cancelar deuda
+        await prisma.movimientoCuenta.deleteMany({
+          where: {
+            clienteId: pedido.clienteId,
+            concepto: { contains: `#${pedido.id}` },
+            tipo: "CARGO",
+          },
+        });
+        await prisma.cliente.update({
+          where: { id: pedido.clienteId },
+          data: { saldo: { decrement: pedido.total } },
+        });
+      } else if (pedido.estadoPago === "PAGADO" && estadoPago === "PENDIENTE") {
+        // Crear deuda
+        await prisma.movimientoCuenta.create({
+          data: {
+            clienteId: pedido.clienteId,
+            negocioId: req.negocioId || 1,
+            tipo: "CARGO",
+            concepto: `Pedido #${pedido.id}`,
+            monto: totalPedido,
+            fecha: pedido.fecha,
+          },
+        });
+        await prisma.cliente.update({
+          where: { id: pedido.clienteId },
+          data: { saldo: { increment: totalPedido } },
+        });
+      }
+    }
+
+    // Actualizar detalles: eliminar los viejos y crear los nuevos
+    await prisma.pedidoDetalle.deleteMany({
+      where: { pedidoId: Number(id) },
+    });
+
+    const pedidoActualizado = await prisma.pedido.update({
+      where: { id: Number(id) },
+      data: {
+        clienteId: Number(clienteId),
+        total: totalPedido,
+        estadoPago: estadoPago || pedido.estadoPago,
+        pago: formaPago
+          ? {
+              update: {
+                forma: formaPago,
+                monto: totalPedido,
+              },
+            }
+          : undefined,
+        detalles: {
+          create: detalles.map((d) => ({
+            productoId: d.productoId ? Number(d.productoId) : null,
+            descripcion: d.descripcion || null,
+            cantidad: Number(d.cantidad) || 1,
+            precioUnitario: Number(d.precioUnitario),
+            subtotal: Number(d.cantidad || 1) * Number(d.precioUnitario),
+          })),
+        },
+      },
+      include: {
+        cliente: true,
+        pago: true,
+        detalles: { include: { producto: true } },
+      },
+    });
+
+    res.json(pedidoActualizado);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Error al actualizar pedido" });
+  }
+}
+
 export async function eliminarPedido(req, res) {
   try {
     const { id } = req.params;

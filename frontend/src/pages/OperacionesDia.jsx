@@ -26,8 +26,12 @@ export default function OperacionesDia() {
 
   const [clienteId, setClienteId] = useState("");
   const [formaPago, setFormaPago] = useState("EFECTIVO");
+  const [estadoPago, setEstadoPago] = useState("PAGADO");
   const [items, setItems] = useState([]);
   const [montoLibre, setMontoLibre] = useState({ descripcion: "", precio: "" });
+
+  // Modo edición
+  const [pedidoEditando, setPedidoEditando] = useState(null);
 
   // Caja registradora: entrada rápida por número
   const [numeroInput, setNumeroInput] = useState("");
@@ -193,7 +197,67 @@ export default function OperacionesDia() {
   async function eliminarPedido(id) {
     if (!confirm("⚠️ ATENCIÓN: Esto eliminará el registro y TODOS sus datos asociados (pagos, detalles, movimientos de cuenta). ¿Estás seguro de que quieres continuar?")) return;
     await api.delete(`/pedidos/${id}`);
-    cargarTodo();
+    await cargarTodo();
+  }
+
+  function editarPedido(pedido) {
+    setPedidoEditando(pedido);
+    setClienteId(pedido.clienteId);
+    setFormaPago(pedido.pago?.forma || "EFECTIVO");
+    setEstadoPago(pedido.estadoPago || "PAGADO");
+    setItems(
+      pedido.detalles.map((d) => ({
+        productoId: d.productoId,
+        descripcion: d.descripcion,
+        cantidad: d.cantidad,
+        precioUnitario: d.precioUnitario,
+      }))
+    );
+  }
+
+  function cancelarEdicion() {
+    setPedidoEditando(null);
+    setClienteId("");
+    setFormaPago("EFECTIVO");
+    setEstadoPago("PAGADO");
+    setItems([]);
+  }
+
+  async function guardarRegistro(e) {
+    e.preventDefault();
+    if (!clienteId || items.length === 0) return;
+
+    setGuardando(true);
+    try {
+      if (pedidoEditando) {
+        // Actualizar pedido existente
+        await api.put(`/pedidos/${pedidoEditando.id}`, {
+          clienteId,
+          formaPago,
+          estadoPago,
+          detalles: items,
+        });
+      } else {
+        // Crear nuevo pedido
+        await api.post("/pedidos", {
+          clienteId,
+          fecha,
+          detalles: items,
+          estadoPago: formaPago === "PENDIENTE" ? "PENDIENTE" : "PAGADO",
+          formaPago: formaPago === "PENDIENTE" ? undefined : formaPago,
+        });
+      }
+      setClienteId("");
+      setItems([]);
+      setFormaPago("EFECTIVO");
+      setEstadoPago("PAGADO");
+      setPedidoEditando(null);
+      await cargarTodo();
+    } catch (e) {
+      alert(e.response?.data?.error || "Error al guardar");
+    } finally {
+      setGuardando(false);
+    }
   }
 
   async function copiarMenuFijo() {
@@ -304,7 +368,20 @@ export default function OperacionesDia() {
         {tab === "registros" && (
           <div className="grid lg:grid-cols-5 gap-6">
             <div className="lg:col-span-2 fc-card p-5">
-              <h3 className="font-bold text-slate-900 mb-4">Nuevo registro</h3>
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="font-bold text-slate-900">
+                  {pedidoEditando ? "Editar registro" : "Nuevo registro"}
+                </h3>
+                {pedidoEditando && (
+                  <button
+                    type="button"
+                    onClick={cancelarEdicion}
+                    className="text-sm text-slate-500 hover:text-slate-700"
+                  >
+                    Cancelar
+                  </button>
+                )}
+              </div>
               <form onSubmit={guardarRegistro} className="space-y-4">
                 <div>
                   <label className="fc-label">Cliente</label>
@@ -321,6 +398,31 @@ export default function OperacionesDia() {
                       </option>
                     ))}
                   </select>
+                </div>
+
+                <div>
+                  <label className="fc-label">Estado de pago</label>
+                  <div className="flex gap-2">
+                    {[
+                      { v: "PAGADO", l: "Pagado" },
+                      { v: "PENDIENTE", l: "Pendiente" },
+                    ].map((op) => (
+                      <button
+                        key={op.v}
+                        type="button"
+                        onClick={() => setEstadoPago(op.v)}
+                        className={`py-2 px-3 rounded-lg text-sm font-medium border transition ${
+                          estadoPago === op.v
+                            ? op.v === "PAGADO"
+                              ? "bg-emerald-100 border-emerald-400 text-emerald-800"
+                              : "bg-amber-100 border-amber-400 text-amber-800"
+                            : "bg-white border-slate-200 text-slate-600"
+                        }`}
+                      >
+                        {op.l}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div>
@@ -543,12 +645,20 @@ export default function OperacionesDia() {
                           <p className="font-bold text-slate-900">
                             Gs. {formatoGs(p.total)}
                           </p>
-                          <button
-                            onClick={() => eliminarPedido(p.id)}
-                            className="text-xs text-red-500 mt-2 hover:underline"
-                          >
-                            Eliminar
-                          </button>
+                          <div className="flex gap-3 mt-2 justify-end">
+                            <button
+                              onClick={() => editarPedido(p)}
+                              className="text-xs text-blue-500 hover:underline"
+                            >
+                              Editar
+                            </button>
+                            <button
+                              onClick={() => eliminarPedido(p.id)}
+                              className="text-xs text-red-500 hover:underline"
+                            >
+                              Eliminar
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </div>
