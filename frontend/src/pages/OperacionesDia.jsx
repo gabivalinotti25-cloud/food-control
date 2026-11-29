@@ -200,22 +200,32 @@ export default function OperacionesDia() {
     await cargarTodo();
   }
 
-  function editarPedido(pedido) {
-    console.log("Pedido a editar:", pedido);
-    console.log("Estado pago:", pedido.estadoPago);
-    console.log("Detalles:", pedido.detalles);
-    setPedidoEditando(pedido);
-    setClienteId(pedido.clienteId);
-    setFormaPago(pedido.pago?.forma || "EFECTIVO");
-    setEstadoPago(pedido.estadoPago || "PAGADO");
-    const nuevosItems = pedido.detalles.map((d) => ({
-      productoId: d.productoId,
-      descripcion: d.descripcion,
-      cantidad: d.cantidad,
-      precioUnitario: d.precioUnitario,
-    }));
-    console.log("Items a cargar:", nuevosItems);
-    setItems(nuevosItems);
+  async function editarPedido(pedido) {
+    try {
+      // Obtener el pedido completo del backend para asegurar que tenga los detalles
+      const res = await api.get(`/pedidos/${pedido.id}`);
+      const pedidoCompleto = res.data;
+
+      console.log("Pedido completo del backend:", pedidoCompleto);
+      console.log("Estado pago:", pedidoCompleto.estadoPago);
+      console.log("Detalles:", pedidoCompleto.detalles);
+
+      setPedidoEditando(pedidoCompleto);
+      setClienteId(pedidoCompleto.clienteId);
+      setFormaPago(pedidoCompleto.pago?.forma || "EFECTIVO");
+      setEstadoPago(pedidoCompleto.estadoPago || "PAGADO");
+      const nuevosItems = pedidoCompleto.detalles.map((d) => ({
+        productoId: d.productoId,
+        descripcion: d.descripcion,
+        cantidad: d.cantidad,
+        precioUnitario: d.precioUnitario,
+      }));
+      console.log("Items a cargar:", nuevosItems);
+      setItems(nuevosItems);
+    } catch (error) {
+      console.error("Error al cargar pedido para editar:", error);
+      alert("Error al cargar el pedido para editar");
+    }
   }
 
   function cancelarEdicion() {
