@@ -135,6 +135,7 @@ export async function listarPedidos(req, res) {
 export async function obtenerPedido(req, res) {
   try {
     const { id } = req.params;
+    console.log("Obteniendo pedido ID:", id);
     const pedido = await prisma.pedido.findFirst({
       where: { id: Number(id), negocioId: req.negocioId || 1 },
       include: {
@@ -143,6 +144,9 @@ export async function obtenerPedido(req, res) {
         detalles: { include: { producto: true } },
       },
     });
+
+    console.log("Pedido encontrado:", pedido);
+    console.log("Cantidad de detalles:", pedido?.detalles?.length);
 
     if (!pedido) {
       return res.status(404).json({ error: "Pedido no encontrado" });
