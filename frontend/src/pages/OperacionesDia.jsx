@@ -201,6 +201,7 @@ export default function OperacionesDia() {
   }
 
   function editarPedido(pedido) {
+    console.log("Pedido a editar:", pedido);
     setPedidoEditando(pedido);
     setClienteId(pedido.clienteId);
     setFormaPago(pedido.pago?.forma || "EFECTIVO");
