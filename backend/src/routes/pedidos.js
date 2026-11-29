@@ -12,8 +12,8 @@ import {
 const router = Router();
 
 router.post("/", authMiddleware, verificarLimite("pedidos"), crearPedido);
-router.get("/", authMiddleware, listarPedidos);
 router.get("/:id", authMiddleware, obtenerPedido);
+router.get("/", authMiddleware, listarPedidos);
 router.put("/:id", authMiddleware, actualizarPedido);
 router.delete("/:id", authMiddleware, eliminarPedido);
 
