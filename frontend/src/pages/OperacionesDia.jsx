@@ -202,18 +202,20 @@ export default function OperacionesDia() {
 
   function editarPedido(pedido) {
     console.log("Pedido a editar:", pedido);
+    console.log("Estado pago:", pedido.estadoPago);
+    console.log("Detalles:", pedido.detalles);
     setPedidoEditando(pedido);
     setClienteId(pedido.clienteId);
     setFormaPago(pedido.pago?.forma || "EFECTIVO");
     setEstadoPago(pedido.estadoPago || "PAGADO");
-    setItems(
-      pedido.detalles.map((d) => ({
-        productoId: d.productoId,
-        descripcion: d.descripcion,
-        cantidad: d.cantidad,
-        precioUnitario: d.precioUnitario,
-      }))
-    );
+    const nuevosItems = pedido.detalles.map((d) => ({
+      productoId: d.productoId,
+      descripcion: d.descripcion,
+      cantidad: d.cantidad,
+      precioUnitario: d.precioUnitario,
+    }));
+    console.log("Items a cargar:", nuevosItems);
+    setItems(nuevosItems);
   }
 
   function cancelarEdicion() {
