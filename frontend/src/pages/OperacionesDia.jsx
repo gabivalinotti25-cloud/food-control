@@ -203,6 +203,7 @@ export default function OperacionesDia() {
   async function editarPedido(pedido) {
     try {
       // Obtener el pedido completo del backend para asegurar que tenga los detalles
+      // Fix: forzar redeploy de Vercel
       const res = await api.get(`/pedidos/${pedido.id}`);
       const pedidoCompleto = res.data;
 
