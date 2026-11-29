@@ -197,12 +197,19 @@ export async function actualizarPedido(req, res) {
         total: totalPedido,
         estadoPago: estadoPago || pedido.estadoPago,
         pago: formaPago
-          ? {
-              update: {
-                forma: formaPago,
-                monto: totalPedido,
-              },
-            }
+          ? pedido.pago
+            ? {
+                update: {
+                  forma: formaPago,
+                  monto: totalPedido,
+                },
+              }
+            : {
+                create: {
+                  forma: formaPago,
+                  monto: totalPedido,
+                },
+              }
           : undefined,
         detalles: {
           create: detalles.map((d) => ({
