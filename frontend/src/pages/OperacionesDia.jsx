@@ -531,6 +531,45 @@ export default function OperacionesDia() {
                   )}
                 </div>
 
+                {/* Items seleccionados */}
+                {items.length > 0 && (
+                  <div className="border-t pt-3">
+                    <label className="fc-label">Items seleccionados</label>
+                    <div className="space-y-2 mt-2">
+                      {items.map((item, idx) => (
+                        <div key={idx} className="flex items-center gap-2 p-2 bg-slate-50 rounded-lg">
+                          <span className="flex-1 text-sm">
+                            {item.descripcion} (x{item.cantidad})
+                          </span>
+                          <input
+                            type="number"
+                            min="1"
+                            value={item.cantidad}
+                            onChange={(e) => {
+                              const nuevaCantidad = Math.max(1, Number(e.target.value) || 1);
+                              setItems((prev) =>
+                                prev.map((i, iidx) =>
+                                  iidx === idx ? { ...i, cantidad: nuevaCantidad } : i
+                                )
+                              );
+                            }}
+                            className="fc-input w-16 text-center text-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setItems((prev) => prev.filter((_, iidx) => iidx !== idx))
+                            }
+                            className="text-red-500 hover:text-red-700 text-sm"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="border-t pt-3">
                   <label className="fc-label">Monto sin nombre</label>
                   <div className="flex gap-2">
