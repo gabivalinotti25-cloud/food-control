@@ -202,13 +202,8 @@ export default function OperacionesDia() {
 
   async function editarPedido(pedido) {
     try {
-      // Obtener el pedido completo del backend para asegurar que tenga los detalles
       const res = await api.get(`/pedidos/${pedido.id}`);
       const pedidoCompleto = res.data;
-
-      console.log("Pedido completo del backend:", pedidoCompleto);
-      console.log("Estado pago:", pedidoCompleto.estadoPago);
-      console.log("Detalles:", pedidoCompleto.detalles);
 
       setPedidoEditando(pedidoCompleto);
       setClienteId(pedidoCompleto.clienteId);
@@ -220,7 +215,6 @@ export default function OperacionesDia() {
         cantidad: d.cantidad,
         precioUnitario: d.precioUnitario,
       }));
-      console.log("Items a cargar:", nuevosItems);
       setItems(nuevosItems);
     } catch (error) {
       console.error("Error al cargar pedido para editar:", error);
