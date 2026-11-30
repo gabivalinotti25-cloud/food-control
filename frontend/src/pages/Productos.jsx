@@ -72,7 +72,15 @@ export default function Productos() {
 
   const filtrados = productos.filter((p) =>
     p.nombre.toLowerCase().includes(busqueda.toLowerCase())
-  );
+  ).sort((a, b) => {
+    // Ordenar por número: los con número primero, luego los sin número
+    if (a.numero != null && b.numero != null) {
+      return a.numero - b.numero;
+    }
+    if (a.numero != null) return -1;
+    if (b.numero != null) return 1;
+    return 0;
+  });
 
   const fijos = filtrados.filter((p) => p.esFijo);
   const variables = filtrados.filter((p) => !p.esFijo && !p.esLibre);
