@@ -93,24 +93,43 @@ export async function diagnosticar(req, res) {
 
 export async function procesarMensaje(req, res) {
   try {
-    const { mensaje, origen } = req.body;
+    const { mensaje, origen, nombreContacto } = req.body;
     
-    console.log(`🤖 Sebastian procesando mensaje: "${mensaje}" desde ${origen}`);
+    console.log(`🤖 Sebastian procesando mensaje: "${mensaje}" desde ${origen} (${nombreContacto || 'Sin nombre'})`);
+    
+    const negocioId = req.negocioId || 1;
+    
+    // Buscar cliente por teléfono al inicio
+    let clienteExistente = await prisma.cliente.findFirst({
+      where: { telefono: origen, negocioId }
+    });
+    
+    // Si no existe el cliente pero tenemos nombre de WhatsApp, crearlo automáticamente
+    if (!clienteExistente && nombreContacto) {
+      console.log(`👤 Creando cliente automáticamente: ${nombreContacto} (${origen})`);
+      try {
+        clienteExistente = await prisma.cliente.create({
+          data: {
+            nombre: nombreContacto,
+            telefono: origen,
+            negocioId
+          }
+        });
+        console.log(`✅ Cliente creado: ID ${clienteExistente.id}, Nombre: ${clienteExistente.nombre}`);
+      } catch (error) {
+        console.warn('⚠️ No se pudo crear cliente automáticamente:', error.message);
+      }
+    }
     
     // Guardar mensaje de WhatsApp en el historial
     try {
-      // Buscar cliente por teléfono
-      const cliente = await prisma.cliente.findFirst({
-        where: { telefono: origen, negocioId: req.negocioId || 1 }
-      });
-
       await prisma.mensajeWhatsApp.create({
         data: {
           telefono: origen,
           mensaje: mensaje,
           origen: 'WHATSAPP',
-          clienteId: cliente?.id || null,
-          negocioId: req.negocioId || 1
+          clienteId: clienteExistente?.id || null,
+          negocioId
         }
       });
       console.log(`💾 Mensaje guardado en historial de WhatsApp`);
@@ -132,6 +151,12 @@ export async function procesarMensaje(req, res) {
           model: 'gpt-4o-mini',
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
+            { 
+              role: 'system', 
+              content: clienteExistente 
+                ? `El cliente ya existe en el sistema: Nombre: ${clienteExistente.nombre}, Teléfono: ${clienteExistente.telefono}, ID: ${clienteExistente.id}. Si el mensaje indica crear un pedido, usa este cliente existente.` 
+                : `No existe un cliente con el teléfono ${origen}. Si el mensaje indica crear un pedido, primero crea el cliente con los datos del mensaje.`
+            },
             { role: 'user', content: mensaje }
           ],
           response_format: { type: 'json_object' },
@@ -178,7 +203,12 @@ export async function procesarMensaje(req, res) {
     
     console.log('📊 Resultado:', resultado);
     
-    const negocioId = req.negocioId || 1;
+    // Si el cliente existe y la acción es crear pedido, agregar el ID del cliente
+    if (clienteExistente && resultado.accion === 'crear_pedido' && resultado.datos) {
+      resultado.datos.clienteId = clienteExistente.id;
+      resultado.datos.clienteNombre = clienteExistente.nombre;
+      console.log(`👤 Usando cliente existente: ${clienteExistente.nombre} (ID: ${clienteExistente.id})`);
+    }
     
     // Guardar propuesta en base de datos
     const propuesta = await prisma.propuestaSebastian.create({
