@@ -482,6 +482,8 @@ model PropuestaSebastian {
   resultado       Json?
   motivoRechazo   String?
   ejecutadaAt     DateTime?
+  autoAprobada    Boolean  @default(false)
+  errorAutoEjecucion String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   

@@ -157,7 +157,9 @@ export async function procesarMensaje(req, res) {
     
     console.log('📊 Resultado:', resultado);
     
-    // Guardar en base de datos para aprobación
+    const negocioId = req.negocioId || 1;
+    
+    // Guardar propuesta en base de datos
     const propuesta = await prisma.propuestaSebastian.create({
       data: {
         mensajeOriginal: mensaje,
@@ -167,38 +169,120 @@ export async function procesarMensaje(req, res) {
         datos: resultado.datos,
         confianza: resultado.confianza,
         estado: 'PENDIENTE',
-        negocioId: req.negocioId || 1
+        negocioId
       }
     });
     
-    // Guardar en historial de conversaciones
-    try {
-      await prisma.historialConversacion.create({
-        data: {
-          origen: origen,
-          mensajeUsuario: mensaje,
-          respuestaIA: resultado.descripcion,
-          accionPropuesta: resultado.accion,
-          datosPropuesta: resultado.datos,
-          confianza: resultado.confianza,
-          aprobado: null,
-          negocioId: req.negocioId || 1
-        }
-      });
-    } catch (error) {
-      console.warn('⚠️ No se pudo guardar en historial:', error.message);
-    }
+    // Auto-aprobar si la confianza es alta (> 0.85) y no es una acción crítica
+    const accionesCriticas = ['eliminar_cliente', 'eliminar_producto', 'cancelar_pedido'];
+    const esAccionCritica = accionesCriticas.includes(resultado.accion);
+    const confianzaAlta = resultado.confianza > 0.85;
     
-    // Notificar sobre nueva propuesta
-    try {
-      await notificar({
-        tipo: 'NUEVA_PROPUESTA_SEBASTIAN',
-        titulo: 'Nueva propuesta de Sebastian',
-        mensaje: resultado.descripcion,
-        datos: { propuestaId: propuesta.id }
-      });
-    } catch (error) {
-      console.warn('⚠️ No se pudo enviar notificación:', error.message);
+    if (confianzaAlta && !esAccionCritica && resultado.accion !== 'no_entendido') {
+      console.log(`✅ Auto-aprobando propuesta (confianza: ${resultado.confianza})`);
+      
+      try {
+        // Ejecutar acción automáticamente
+        let resultadoEjecucion;
+        switch (resultado.accion) {
+          case 'crear_cliente':
+            resultadoEjecucion = await ejecutarCrearCliente(resultado.datos, negocioId);
+            break;
+          case 'editar_cliente':
+            resultadoEjecucion = await ejecutarEditarCliente(resultado.datos, negocioId);
+            break;
+          case 'crear_producto':
+            resultadoEjecucion = await ejecutarCrearProducto(resultado.datos, negocioId);
+            break;
+          case 'crear_productos':
+            resultadoEjecucion = await ejecutarCrearProductos(resultado.datos, negocioId);
+            break;
+          case 'editar_producto':
+            resultadoEjecucion = await ejecutarEditarProducto(resultado.datos, negocioId);
+            break;
+          case 'crear_pedido':
+            resultadoEjecucion = await ejecutarCrearPedido(resultado.datos, negocioId);
+            break;
+          case 'editar_pedido':
+            resultadoEjecucion = await ejecutarEditarPedido(resultado.datos, negocioId);
+            break;
+          case 'venta_anonima':
+            resultadoEjecucion = await ejecutarVentaAnonima(resultado.datos, negocioId);
+            break;
+          case 'registrar_pago':
+            resultadoEjecucion = await ejecutarRegistrarPago(resultado.datos, negocioId);
+            break;
+          default:
+            resultadoEjecucion = { tipo: 'no_ejecutado', razon: 'Accion no soportada para auto-aprobacion' };
+        }
+        
+        // Actualizar propuesta como aprobada
+        await prisma.propuestaSebastian.update({
+          where: { id: propuesta.id },
+          data: {
+            estado: 'APROBADA',
+            datosEjecutados: resultado.datos,
+            resultado: resultadoEjecucion,
+            ejecutadaAt: new Date(),
+            autoAprobada: true
+          }
+        });
+        
+        console.log(`✅ Acción ejecutada automáticamente:`, resultadoEjecucion);
+        
+        // Notificar sobre ejecución automática
+        try {
+          await notificar({
+            tipo: 'SEBASTIAN_AUTO_EJECUTADO',
+            titulo: 'Sebastian ejecutó acción automáticamente',
+            mensaje: `${resultado.descripcion} (confianza: ${resultado.confianza})`,
+            datos: { propuestaId: propuesta.id, resultado: resultadoEjecucion }
+          });
+        } catch (error) {
+          console.warn('⚠️ No se pudo enviar notificación:', error.message);
+        }
+        
+      } catch (error) {
+        console.error('❌ Error en auto-ejecución:', error);
+        // Si falla la auto-ejecución, dejar como pendiente para aprobación manual
+        await prisma.propuestaSebastian.update({
+          where: { id: propuesta.id },
+          data: {
+            estado: 'PENDIENTE',
+            errorAutoEjecucion: error.message
+          }
+        });
+      }
+    } else {
+      // Guardar en historial de conversaciones para aprobación manual
+      try {
+        await prisma.historialConversacion.create({
+          data: {
+            origen: origen,
+            mensajeUsuario: mensaje,
+            respuestaIA: resultado.descripcion,
+            accionPropuesta: resultado.accion,
+            datosPropuesta: resultado.datos,
+            confianza: resultado.confianza,
+            aprobado: null,
+            negocioId
+          }
+        });
+      } catch (error) {
+        console.warn('⚠️ No se pudo guardar en historial:', error.message);
+      }
+      
+      // Notificar sobre nueva propuesta pendiente
+      try {
+        await notificar({
+          tipo: 'NUEVA_PROPUESTA_SEBASTIAN',
+          titulo: 'Nueva propuesta de Sebastian',
+          mensaje: resultado.descripcion,
+          datos: { propuestaId: propuesta.id }
+        });
+      } catch (error) {
+        console.warn('⚠️ No se pudo enviar notificación:', error.message);
+      }
     }
     
     res.json(resultado);
