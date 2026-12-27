@@ -7,6 +7,7 @@ import {
   webhookWhatsApp,
   verificarWebhook,
   diagnosticar,
+  listarMensajesWhatsApp,
 } from "../controllers/sebastianController.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { sebastianRateLimiter } from "../middleware/rateLimiter.js";
@@ -32,5 +33,8 @@ router.post("/propuestas/:id/aprobar", authMiddleware, aprobarPropuesta);
 
 // Rechazar propuesta (requiere auth)
 router.post("/propuestas/:id/rechazar", authMiddleware, rechazarPropuesta);
+
+// Listar mensajes de WhatsApp (requiere auth)
+router.get("/mensajes", authMiddleware, listarMensajesWhatsApp);
 
 export default router;

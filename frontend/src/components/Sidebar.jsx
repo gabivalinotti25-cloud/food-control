@@ -7,6 +7,7 @@ const navItems = [
   { to: "/deudas", label: "Deudas", icon: "💳" },
   { to: "/clientes", label: "Clientes", icon: "👥" },
   { to: "/productos", label: "Productos", icon: "🍽️" },
+  { to: "/mensajes-whatsapp", label: "WhatsApp", icon: "💬" },
   { to: "/estadisticas", label: "Estadísticas", icon: "📊" },
   { to: "/configuracion", label: "Configuración", icon: "⚙️", admin: true },
 ];

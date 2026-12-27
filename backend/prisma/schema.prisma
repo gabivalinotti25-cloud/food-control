@@ -184,6 +184,7 @@ model Negocio {
   facturas        Factura[]
   onboarding      Onboarding?
   categorias      Categoria[]
+  mensajesWhatsApp MensajeWhatsApp[]
   
   @@index([slug])
   @@index([estado])
@@ -205,6 +206,7 @@ model Cliente {
 
   pedidos      Pedido[]
   movimientos  MovimientoCuenta[]
+  mensajesWhatsApp MensajeWhatsApp[]
   
   @@unique([negocioId, telefono])
   @@index([negocioId])
@@ -486,10 +488,28 @@ model PropuestaSebastian {
   errorAutoEjecucion String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
-  
+
   negocioId Int      @default(1) // Valor por defecto para migración
   negocio   Negocio @relation(fields: [negocioId], references: [id])
-  
+
+  @@index([negocioId])
+}
+
+model MensajeWhatsApp {
+  id          Int      @id @default(autoincrement())
+  telefono    String
+  mensaje     String
+  origen      String   // WEB, WHATSAPP
+  createdAt   DateTime @default(now())
+
+  clienteId   Int?
+  cliente     Cliente? @relation(fields: [clienteId], references: [id])
+
+  negocioId   Int      @default(1)
+  negocio     Negocio @relation(fields: [negocioId], references: [id])
+
+  @@index([telefono])
+  @@index([clienteId])
   @@index([negocioId])
 }
 

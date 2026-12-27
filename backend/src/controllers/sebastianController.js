@@ -97,6 +97,27 @@ export async function procesarMensaje(req, res) {
     
     console.log(`🤖 Sebastian procesando mensaje: "${mensaje}" desde ${origen}`);
     
+    // Guardar mensaje de WhatsApp en el historial
+    try {
+      // Buscar cliente por teléfono
+      const cliente = await prisma.cliente.findFirst({
+        where: { telefono: origen, negocioId: req.negocioId || 1 }
+      });
+
+      await prisma.mensajeWhatsApp.create({
+        data: {
+          telefono: origen,
+          mensaje: mensaje,
+          origen: 'WHATSAPP',
+          clienteId: cliente?.id || null,
+          negocioId: req.negocioId || 1
+        }
+      });
+      console.log(`💾 Mensaje guardado en historial de WhatsApp`);
+    } catch (error) {
+      console.warn('⚠️ No se pudo guardar mensaje en historial:', error.message);
+    }
+    
     let response;
     
     // Usar OpenAI si está configurado (producción), sino Ollama (local)
@@ -798,4 +819,39 @@ async function ejecutarConsultarDeudas(datos, negocioId = 1) {
   }
   
   return { tipo: 'consulta_deuda', cliente: cliente.nombre, deuda: cliente.saldo };
+}
+
+export async function listarMensajesWhatsApp(req, res) {
+  try {
+    const { clienteId, telefono } = req.query;
+    const negocioId = req.negocioId || 1;
+    
+    const where = { negocioId };
+    
+    if (clienteId) {
+      where.clienteId = Number(clienteId);
+    } else if (telefono) {
+      where.telefono = telefono;
+    }
+    
+    const mensajes = await prisma.mensajeWhatsApp.findMany({
+      where,
+      include: {
+        cliente: {
+          select: {
+            id: true,
+            nombre: true,
+            telefono: true
+          }
+        }
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100
+    });
+    
+    res.json(mensajes);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Error al listar mensajes de WhatsApp' });
+  }
 }

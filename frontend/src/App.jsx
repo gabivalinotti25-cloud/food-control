@@ -8,6 +8,7 @@ import Estadisticas from "./pages/Estadisticas";
 import Configuracion from "./pages/Configuracion";
 import Sebastian from "./pages/Sebastian";
 import HistorialSebastian from "./pages/HistorialSebastian";
+import MensajesWhatsApp from "./pages/MensajesWhatsApp";
 import Login from "./pages/Login";
 import Registro from "./pages/Registro";
 import Landing from "./pages/Landing";
@@ -90,6 +91,14 @@ function App() {
           element={
             <ProtectedRoute>
               <HistorialSebastian />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/mensajes-whatsapp"
+          element={
+            <ProtectedRoute>
+              <MensajesWhatsApp />
             </ProtectedRoute>
           }
         />
