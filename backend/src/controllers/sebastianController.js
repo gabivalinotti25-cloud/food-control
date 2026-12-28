@@ -93,9 +93,9 @@ export async function diagnosticar(req, res) {
 
 export async function procesarMensaje(req, res) {
   try {
-    const { mensaje, origen, nombreContacto } = req.body;
+    const { mensaje, origen, nombreContacto, modoChat } = req.body;
     
-    console.log(`🤖 Sebastian procesando mensaje: "${mensaje}" desde ${origen} (${nombreContacto || 'Sin nombre'})`);
+    console.log(`🤖 Sebastian procesando mensaje: "${mensaje}" desde ${origen} (${nombreContacto || 'Sin nombre'}) ${modoChat ? '[MODO CHAT]' : ''}`);
     
     const negocioId = req.negocioId || 1;
     
@@ -157,9 +157,15 @@ export async function procesarMensaje(req, res) {
                 ? `El cliente ya existe en el sistema: Nombre: ${clienteExistente.nombre}, Teléfono: ${clienteExistente.telefono}, ID: ${clienteExistente.id}. Si el mensaje indica crear un pedido, usa este cliente existente.` 
                 : `No existe un cliente con el teléfono ${origen}. Si el mensaje indica crear un pedido, primero crea el cliente con los datos del mensaje.`
             },
+            { 
+              role: 'system',
+              content: modoChat 
+                ? 'Estás en modo CHAT. Responde de manera conversacional y amigable. Si el usuario solicita crear pedidos, clientes o productos, genera las propuestas correspondientes pero también explica qué vas a hacer. Devuelve siempre una respuesta de texto clara.'
+                : 'Estás en modo ACCIÓN. Genera propuestas estructuradas en JSON para ejecutar acciones en el sistema.'
+            },
             { role: 'user', content: mensaje }
           ],
-          response_format: { type: 'json_object' },
+          response_format: modoChat ? { type: 'text' } : { type: 'json_object' },
           temperature: 0.3
         });
         
@@ -185,6 +191,15 @@ export async function procesarMensaje(req, res) {
         console.error('❌ Error con Ollama:', error.message);
         throw new Error(`Ollama local no disponible: ${error.message}`);
       }
+    }
+    
+    // Si es modo chat, devolver la respuesta de texto directamente
+    if (modoChat) {
+      console.log(`💬 Modo chat: devolviendo respuesta de texto`);
+      return res.json({
+        descripcion: response.message.content,
+        modoChat: true
+      });
     }
     
     let resultado;
