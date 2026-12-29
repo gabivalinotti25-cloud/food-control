@@ -241,8 +241,9 @@ export async function procesarMensaje(req, res) {
     }
     
     // Guardar propuesta en base de datos
+    let propuesta = null;
     try {
-      const propuesta = await prisma.propuestaSebastian.create({
+      propuesta = await prisma.propuestaSebastian.create({
         data: {
           mensajeOriginal: mensaje,
           origen: origen,
