@@ -226,18 +226,23 @@ export async function procesarMensaje(req, res) {
     }
     
     // Guardar propuesta en base de datos
-    const propuesta = await prisma.propuestaSebastian.create({
-      data: {
-        mensajeOriginal: mensaje,
-        origen: origen,
-        accion: resultado.accion,
-        descripcion: resultado.descripcion,
-        datos: resultado.datos,
-        confianza: resultado.confianza,
-        estado: 'PENDIENTE',
-        negocioId
-      }
-    });
+    try {
+      const propuesta = await prisma.propuestaSebastian.create({
+        data: {
+          mensajeOriginal: mensaje,
+          origen: origen,
+          accion: resultado.accion,
+          descripcion: resultado.descripcion,
+          datos: resultado.datos,
+          confianza: resultado.confianza,
+          estado: 'PENDIENTE',
+          negocioId
+        }
+      });
+    } catch (error) {
+      console.warn('⚠️ No se pudo guardar propuesta (tabla puede no existir):', error.message);
+      // Continuar sin guardar propuesta si la tabla no existe
+    }
     
     // Auto-aprobar si la confianza es alta (> 0.85) y no es una acción crítica
     const accionesCriticas = ['eliminar_cliente', 'eliminar_producto', 'cancelar_pedido'];
@@ -479,8 +484,13 @@ export async function listarPropuestas(req, res) {
     });
     res.json(propuestas);
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: 'Error al listar propuestas' });
+    console.error('Error al listar propuestas:', error);
+    // Si el error es que la tabla no existe, devolver array vacío
+    if (error.code === 'P2025' || error.message.includes('does not exist')) {
+      console.warn('⚠️ Tabla PropuestaSebastian no existe, devolviendo array vacío');
+      return res.json([]);
+    }
+    res.status(500).json({ error: 'Error al listar propuestas', details: error.message });
   }
 }
 
