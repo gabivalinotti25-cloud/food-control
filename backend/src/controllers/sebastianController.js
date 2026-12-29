@@ -50,9 +50,18 @@ ACCIONES DISPONIBLES:
 - consultar_deudas: cuando el usuario quiere saber cuánto debe alguien
 - consultar_clientes: cuando el usuario quiere ver la lista de clientes
 - consultar_productos: cuando el usuario quiere ver la lista de productos
+- chat: cuando el usuario saluda, pregunta algo general, o hace una conversación casual
 - no_entendido: cuando no entiendes la intención
 
 FORMATO DE RESPUESTA (ejemplos):
+
+Para saludos o conversación:
+{
+  "accion": "chat",
+  "descripcion": "Respuesta conversacional al saludo del usuario",
+  "datos": {},
+  "confianza": 0.95
+}
 
 Para crear UN producto:
 {
@@ -77,6 +86,7 @@ Para crear MÚLTIPLES productos (lista):
 }
 
 IMPORTANTE:
+- Cuando el usuario saluda (hola, buenos días, etc.), usa "chat" con una respuesta amigable
 - Cuando el usuario enumera múltiples productos con precios, usa "crear_productos" con un array en "datos.productos"
 - Extrae TODOS los productos mencionados en la lista
 - Los precios pueden estar con puntos (30.000) o sin ellos (30000) - normaliza a números
