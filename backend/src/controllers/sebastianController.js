@@ -216,6 +216,11 @@ export async function procesarMensaje(req, res) {
       };
     }
     
+    // Validar que confianza sea un número válido
+    if (typeof resultado.confianza !== 'number' || isNaN(resultado.confianza)) {
+      resultado.confianza = 0;
+    }
+    
     console.log('📊 Resultado:', resultado);
     
     // Si el cliente existe y la acción es crear pedido, agregar el ID del cliente
