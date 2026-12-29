@@ -303,17 +303,19 @@ export async function procesarMensaje(req, res) {
             resultadoEjecucion = { tipo: 'no_ejecutado', razon: 'Accion no soportada para auto-aprobacion' };
         }
         
-        // Actualizar propuesta como aprobada
-        await prisma.propuestaSebastian.update({
-          where: { id: propuesta.id },
-          data: {
-            estado: 'APROBADA',
-            datosEjecutados: resultado.datos,
-            resultado: resultadoEjecucion,
-            ejecutadaAt: new Date(),
-            autoAprobada: true
-          }
-        });
+        // Actualizar propuesta como aprobada (solo si la propuesta fue creada)
+        if (propuesta) {
+          await prisma.propuestaSebastian.update({
+            where: { id: propuesta.id },
+            data: {
+              estado: 'APROBADA',
+              datosEjecutados: resultado.datos,
+              resultado: resultadoEjecucion,
+              ejecutadaAt: new Date(),
+              autoAprobada: true
+            }
+          });
+        }
         
         console.log(`✅ Acción ejecutada automáticamente:`, resultadoEjecucion);
         
@@ -323,7 +325,7 @@ export async function procesarMensaje(req, res) {
             tipo: 'SEBASTIAN_AUTO_EJECUTADO',
             titulo: 'Sebastian ejecutó acción automáticamente',
             mensaje: `${resultado.descripcion} (confianza: ${resultado.confianza})`,
-            datos: { propuestaId: propuesta.id, resultado: resultadoEjecucion }
+            datos: { propuestaId: propuesta?.id, resultado: resultadoEjecucion }
           });
         } catch (error) {
           console.warn('⚠️ No se pudo enviar notificación:', error.message);
@@ -331,14 +333,16 @@ export async function procesarMensaje(req, res) {
         
       } catch (error) {
         console.error('❌ Error en auto-ejecución:', error);
-        // Si falla la auto-ejecución, dejar como pendiente para aprobación manual
-        await prisma.propuestaSebastian.update({
-          where: { id: propuesta.id },
-          data: {
-            estado: 'PENDIENTE',
-            errorAutoEjecucion: error.message
-          }
-        });
+        // Si falla la auto-ejecución, dejar como pendiente para aprobación manual (solo si la propuesta fue creada)
+        if (propuesta) {
+          await prisma.propuestaSebastian.update({
+            where: { id: propuesta.id },
+            data: {
+              estado: 'PENDIENTE',
+              errorAutoEjecucion: error.message
+            }
+          });
+        }
       }
     } else {
       // Guardar en historial de conversaciones para aprobación manual
@@ -359,13 +363,13 @@ export async function procesarMensaje(req, res) {
         console.warn('⚠️ No se pudo guardar en historial:', error.message);
       }
       
-      // Notificar sobre nueva propuesta pendiente
+      // Notificar sobre nueva propuesta pendiente (solo si la propuesta fue creada)
       try {
         await notificar({
           tipo: 'NUEVA_PROPUESTA_SEBASTIAN',
           titulo: 'Nueva propuesta de Sebastian',
           mensaje: resultado.descripcion,
-          datos: { propuestaId: propuesta.id }
+          datos: { propuestaId: propuesta?.id }
         });
       } catch (error) {
         console.warn('⚠️ No se pudo enviar notificación:', error.message);
