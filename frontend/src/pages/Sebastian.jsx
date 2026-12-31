@@ -4,7 +4,7 @@ import api from "../services/api";
 export default function Sebastian() {
   const [propuestas, setPropuestas] = useState([]);
   const [historial, setHistorial] = useState([]);
-  const [filtroOrigen, setFiltroOrigen] = useState("todos");
+  const [filtroOrigen, setFiltroOrigen] = useState("TODOS");
   const [mensaje, setMensaje] = useState("");
   const [respuesta, setRespuesta] = useState(null);
   const [editandoId, setEditandoId] = useState(null);
@@ -22,12 +22,14 @@ export default function Sebastian() {
 
   const cargarHistorial = useCallback(async () => {
     try {
-      const { data } = await api.get("/sebastian/historial");
-      if (Array.isArray(data)) {
+      const { data } = await api.get("/historial", { params: { pagina: 1 } });
+      if (Array.isArray(data?.conversaciones)) {
+        setHistorial(data.conversaciones);
+      } else if (Array.isArray(data)) {
         setHistorial(data);
       }
     } catch {
-      // Si el backend aún no expone /sebastian/historial, no rompe el polling
+      // Mantiene el historial optimista/actual si /historial no responde en ese ciclo
     }
   }, []);
 
@@ -46,14 +48,15 @@ export default function Sebastian() {
     if (!texto || enviando) return;
 
     setEnviando(true);
+    const ahora = new Date().toISOString();
     const itemOptimista = {
       id: `local-${Date.now()}`,
-      origen: "web",
+      origen: "WEB",
       rol: "usuario",
-      mensaje: texto,
-      createdAt: new Date().toISOString(),
+      mensajeUsuario: texto,
+      createdAt: ahora,
     };
-    setHistorial((prev) => [...prev, itemOptimista]);
+    setHistorial((prev) => [itemOptimista, ...prev]);
 
     try {
       const { data } = await api.post("/sebastian/mensaje", {
@@ -65,16 +68,17 @@ export default function Sebastian() {
       setMensaje("");
 
       setHistorial((prev) => [
-        ...prev,
         {
           id: `bot-${Date.now()}`,
-          origen: "web",
+          origen: "WEB",
           rol: "sebastian",
-          mensaje: data?.descripcion || JSON.stringify(data),
-          accion: data?.accion,
+          mensajeUsuario: texto,
+          respuestaIA: data?.descripcion || JSON.stringify(data),
+          accionPropuesta: data?.accion,
           confianza: data?.confianza,
           createdAt: new Date().toISOString(),
         },
+        ...prev,
       ]);
 
       await Promise.all([cargarPropuestas(), cargarHistorial()]);
@@ -150,11 +154,11 @@ export default function Sebastian() {
   }
 
   const historialFiltrado = historial.filter((item) => {
-    const origen = (item.origen || "").toLowerCase();
-    if (filtroOrigen === "todos") return true;
-    if (filtroOrigen === "web") return origen === "web";
-    if (filtroOrigen === "whatsapp") {
-      return origen !== "web" && origen !== "";
+    const origen = (item.origen || "").toUpperCase();
+    if (filtroOrigen === "TODOS") return true;
+    if (filtroOrigen === "WEB") return origen === "WEB";
+    if (filtroOrigen === "WHATSAPP") {
+      return origen === "WHATSAPP" || (origen !== "WEB" && origen !== "");
     }
     return true;
   });
@@ -235,17 +239,17 @@ export default function Sebastian() {
           )}
         </div>
 
-        {/* Historial unificado (Web + WhatsApp) */}
+        {/* Historial unificado (WEB + WHATSAPP) */}
         <div className="bg-gray-900/80 backdrop-blur-sm rounded-lg shadow-2xl border border-gray-700 p-6 mb-6">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-3">
               <div className="text-2xl">🗂️</div>
               <h2 className="text-xl font-serif text-gray-200">
-                Historial de Chats (Web + WhatsApp)
+                Historial de Chats (WEB + WHATSAPP)
               </h2>
             </div>
             <div className="flex gap-2">
-              {["todos", "web", "whatsapp"].map((tab) => (
+              {["TODOS", "WEB", "WHATSAPP"].map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setFiltroOrigen(tab)}
@@ -255,9 +259,9 @@ export default function Sebastian() {
                       : "bg-gray-800 text-gray-400 border-gray-700 hover:text-white"
                   }`}
                 >
-                  {tab === "todos"
+                  {tab === "TODOS"
                     ? "Todos"
-                    : tab === "web"
+                    : tab === "WEB"
                       ? "Web"
                       : "WhatsApp"}
                 </button>
@@ -267,31 +271,44 @@ export default function Sebastian() {
 
           {historialFiltrado.length === 0 ? (
             <p className="text-gray-500 text-center py-6 font-serif italic">
-              Sin historial persistido aún (requiere GET /sebastian/historial en el backend)
+              Sin historial persistido aún
             </p>
           ) : (
             <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-              {historialFiltrado.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3 rounded bg-gray-800/60 border border-gray-700 text-sm"
-                >
-                  <div className="flex justify-between text-xs text-gray-400 mb-1">
-                    <span>
-                      <strong className="text-red-400">{item.origen || "chat"}</strong>{" "}
-                      • {item.rol || "mensaje"}
-                    </span>
-                    <span>
-                      {item.createdAt
-                        ? new Date(item.createdAt).toLocaleString()
-                        : ""}
-                    </span>
+              {historialFiltrado.map((item) => {
+                const textoUsuario = item.mensajeUsuario || item.mensaje || "";
+                const textoBot = item.respuestaIA || "";
+                return (
+                  <div
+                    key={item.id}
+                    className="p-3 rounded bg-gray-800/60 border border-gray-700 text-sm"
+                  >
+                    <div className="flex justify-between text-xs text-gray-400 mb-1">
+                      <span>
+                        <strong className="text-red-400">
+                          {(item.origen || "CHAT").toUpperCase()}
+                        </strong>
+                        {item.accionPropuesta ? ` • ${item.accionPropuesta}` : ""}
+                      </span>
+                      <span>
+                        {item.createdAt
+                          ? new Date(item.createdAt).toLocaleString()
+                          : ""}
+                      </span>
+                    </div>
+                    {textoUsuario && (
+                      <p className="text-gray-200 font-serif whitespace-pre-wrap">
+                        👤 {textoUsuario}
+                      </p>
+                    )}
+                    {textoBot && (
+                      <p className="text-gray-400 font-serif whitespace-pre-wrap mt-1">
+                        🎩 {textoBot}
+                      </p>
+                    )}
                   </div>
-                  <p className="text-gray-200 font-serif whitespace-pre-wrap">
-                    {item.mensaje}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
