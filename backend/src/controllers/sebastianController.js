@@ -51,7 +51,12 @@ const IDENTIFICADORES_INTERNOS = new Set([
 function esIdentificadorInterno(valor) {
   if (!valor) return false;
   const texto = String(valor).trim().toLowerCase();
-  if (texto.includes("@lid")) return true;
+  if (
+    texto === "status@broadcast" ||
+    /@(lid|newsletter|broadcast|g\.us)\b/i.test(texto)
+  ) {
+    return true;
+  }
   const limpio = texto.replace(/@.+$/, "").replace(/\D/g, "");
   return (
     IDENTIFICADORES_INTERNOS.has(texto) ||
@@ -130,8 +135,9 @@ export async function diagnosticar(req, res) {
 
 export async function procesarMensaje(req, res) {
   try {
-    const { mensaje, origen, nombreContacto, modoChat } = req.body;
-    const origenEsInterno = esIdentificadorInterno(origen);
+    const { mensaje, origen, remitenteRaw, nombreContacto, modoChat } = req.body;
+    const origenEsInterno =
+      esIdentificadorInterno(origen) || esIdentificadorInterno(remitenteRaw);
     const origenHistorial = normalizarOrigenHistorial(origen);
 
     console.log(
@@ -141,7 +147,7 @@ export async function procesarMensaje(req, res) {
     const negocioId = req.negocioId || 1;
     let clienteExistente = null;
 
-    // Solo buscar o crear clientes si NO es modoChat y NO es un LID / usuario autorizado
+    // Solo buscar o crear clientes si NO es modoChat y NO es identificador interno/autorizado
     if (!modoChat && !origenEsInterno && origen && origen !== "web") {
       clienteExistente = await prisma.cliente.findFirst({
         where: { telefono: origen, negocioId },
@@ -164,15 +170,15 @@ export async function procesarMensaje(req, res) {
       }
     }
 
-    // Guardar mensaje de WhatsApp en el historial específico de WhatsApp
+    // Guardar mensaje de WhatsApp en el historial específico de WhatsApp (sin vincular cliente si es interno)
     if (origenHistorial === "WHATSAPP") {
       try {
         await prisma.mensajeWhatsApp.create({
           data: {
-            telefono: origen || "DESCONOCIDO",
+            telefono: origen || remitenteRaw || "DESCONOCIDO",
             mensaje,
             origen: "WHATSAPP",
-            clienteId: clienteExistente?.id || null,
+            clienteId: origenEsInterno ? null : clienteExistente?.id || null,
             negocioId,
           },
         });
@@ -351,15 +357,15 @@ export async function procesarMensaje(req, res) {
           await prisma.propuestaSebastian.update({
             where: { id: propuesta.id },
             data: {
-              estado: "APROBADA",
+              estado: resultadoEjecucion?.tipo === "ignorado" ? "RECHAZADA" : "APROBADA",
               datosEjecutados: resultado.datos,
               resultado: resultadoEjecucion,
               ejecutadaAt: new Date(),
-              autoAprobada: true,
+              autoAprobada: resultadoEjecucion?.tipo !== "ignorado",
             },
           });
         }
-        autoAprobadaOk = true;
+        autoAprobadaOk = resultadoEjecucion?.tipo !== "ignorado";
         console.log("✅ Acción ejecutada automáticamente:", resultadoEjecucion);
 
         try {
@@ -448,6 +454,11 @@ async function useOllama(mensaje) {
 export async function webhookWhatsApp(req, res) {
   try {
     const { Body, From } = req.body;
+
+    if (esIdentificadorInterno(From)) {
+      console.log(`🛑 Ignorando webhook WhatsApp interno: ${From}`);
+      return res.status(200).send("OK");
+    }
 
     console.log(`📱 Mensaje WhatsApp recibido de ${From}: "${Body}"`);
 
@@ -619,7 +630,7 @@ export async function aprobarPropuesta(req, res) {
     await prisma.propuestaSebastian.update({
       where: { id: Number(id) },
       data: {
-        estado: "APROBADA",
+        estado: resultado?.tipo === "ignorado" ? "RECHAZADA" : "APROBADA",
         datosEjecutados: datos,
         resultado,
         ejecutadaAt: new Date(),
@@ -633,7 +644,7 @@ export async function aprobarPropuesta(req, res) {
           aprobado: null,
         },
         data: {
-          aprobado: true,
+          aprobado: resultado?.tipo !== "ignorado",
         },
       });
     } catch (error) {
@@ -691,11 +702,18 @@ export async function rechazarPropuesta(req, res) {
 }
 
 // Funciones auxiliares para ejecutar acciones
-async function ejecutarCrearCliente(datos, negocioId = 1) {
+async function ejecutarCrearCliente(datos = {}, negocioId = 1) {
+  const telefonoCrudo = datos.telefono || datos.contacto || "";
+  if (esIdentificadorInterno(telefonoCrudo)) {
+    console.warn("🛑 Bloqueado crear_cliente con identificador interno:", telefonoCrudo);
+    return { tipo: "ignorado", motivo: "identificador_interno", telefono: telefonoCrudo };
+  }
+
+  const telefonoNormalizado = telefonoCrudo || "SIN TELEFONO";
   const cliente = await prisma.cliente.create({
     data: {
       nombre: datos.nombre,
-      telefono: datos.telefono || "SIN TELEFONO",
+      telefono: telefonoNormalizado,
       direccion: datos.direccion,
       observacion: datos.observacion,
       negocioId,
