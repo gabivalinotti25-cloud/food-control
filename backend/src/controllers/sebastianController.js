@@ -48,6 +48,21 @@ const IDENTIFICADORES_INTERNOS = new Set([
   "8959419236453@lid",
 ]);
 
+const ACCIONES_EJECUTABLES_CHAT = new Set([
+  "crear_cliente",
+  "editar_cliente",
+  "crear_producto",
+  "crear_productos",
+  "editar_producto",
+  "crear_pedido",
+  "editar_pedido",
+  "venta_anonima",
+  "registrar_pago",
+  "consultar_clientes",
+  "consultar_productos",
+  "consultar_deudas",
+]);
+
 function esIdentificadorInterno(valor) {
   if (!valor) return false;
   const texto = String(valor).trim().toLowerCase();
@@ -67,6 +82,98 @@ function esIdentificadorInterno(valor) {
 function normalizarOrigenHistorial(origen) {
   const texto = String(origen || "").toLowerCase();
   return texto === "web" ? "WEB" : "WHATSAPP";
+}
+
+function parsearJsonSeguro(texto) {
+  if (!texto) return null;
+  if (typeof texto === "object") return texto;
+
+  const limpio = String(texto).trim();
+  try {
+    return JSON.parse(limpio);
+  } catch (_) {
+    // Intenta extraer el primer bloque JSON válido si viene acompañado de texto
+    const sinBloques = limpio.replace(/```json|```/gi, "").trim();
+    const match = sinBloques.match(/\{[\s\S]*\}/);
+    if (!match) return null;
+    try {
+      return JSON.parse(match[0]);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+function formatearResultadoEjecucion(accion, resultado, fallbackDescripcion) {
+  if (!resultado) return fallbackDescripcion || "Acción procesada.";
+  if (resultado.tipo === "ignorado") {
+    return `No se ejecutó la acción (${resultado.motivo || "ignorado"}).`;
+  }
+  switch (accion) {
+    case "crear_cliente":
+      return `Listo, registré al cliente ${resultado.nombre} (ID #${resultado.id}).`;
+    case "editar_cliente":
+      return `Listo, actualicé al cliente ${resultado.nombre} (ID #${resultado.id}).`;
+    case "crear_producto":
+      return `Listo, creé el producto ${resultado.nombre} (ID #${resultado.id}).`;
+    case "crear_productos":
+      return `Listo, creé ${resultado.cantidad} producto(s) en el sistema.`;
+    case "editar_producto":
+      return `Listo, actualicé el producto ${resultado.nombre} (ID #${resultado.id}).`;
+    case "crear_pedido":
+      return `Listo, creé el pedido #${resultado.id} para ${resultado.cliente} por Gs. ${resultado.total}.`;
+    case "editar_pedido":
+      return `Listo, actualicé el pedido #${resultado.id}.`;
+    case "venta_anonima":
+      return `Listo, registré la venta #${resultado.id} por Gs. ${resultado.monto}.`;
+    case "registrar_pago":
+      return `Listo, registré el pago de ${resultado.cliente} (movimiento #${resultado.id}).`;
+    case "consultar_clientes":
+      return `Encontré ${resultado.cantidad} cliente(s): ${resultado.clientes.map((c) => `${c.nombre} (${c.telefono})`).join(", ") || "ninguno"}.`;
+    case "consultar_productos":
+      return `Encontré ${resultado.cantidad} producto(s): ${resultado.productos.map((p) => `${p.nombre} (Gs. ${p.precio})`).join(", ") || "ninguno"}.`;
+    case "consultar_deudas":
+      return `${resultado.cliente} tiene un saldo/deuda de Gs. ${resultado.deuda}.`;
+    default:
+      return fallbackDescripcion || "Acción ejecutada correctamente.";
+  }
+}
+
+async function ejecutarAccionPorNombre(accion, datos = {}, negocioId = 1) {
+  switch (accion) {
+    case "crear_cliente":
+      return ejecutarCrearCliente(datos, negocioId);
+    case "editar_cliente":
+      return ejecutarEditarCliente(datos, negocioId);
+    case "eliminar_cliente":
+      return ejecutarEliminarCliente(datos, negocioId);
+    case "crear_producto":
+      return ejecutarCrearProducto(datos, negocioId);
+    case "crear_productos":
+      return ejecutarCrearProductos(datos, negocioId);
+    case "editar_producto":
+      return ejecutarEditarProducto(datos, negocioId);
+    case "eliminar_producto":
+      return ejecutarEliminarProducto(datos, negocioId);
+    case "crear_pedido":
+      return ejecutarCrearPedido(datos, negocioId);
+    case "editar_pedido":
+      return ejecutarEditarPedido(datos, negocioId);
+    case "cancelar_pedido":
+      return ejecutarCancelarPedido(datos, negocioId);
+    case "venta_anonima":
+      return ejecutarVentaAnonima(datos, negocioId);
+    case "registrar_pago":
+      return ejecutarRegistrarPago(datos, negocioId);
+    case "consultar_clientes":
+      return ejecutarConsultarClientes(datos, negocioId);
+    case "consultar_productos":
+      return ejecutarConsultarProductos(datos, negocioId);
+    case "consultar_deudas":
+      return ejecutarConsultarDeudas(datos, negocioId);
+    default:
+      return { tipo: "no_ejecutado", razon: "Accion no soportada para auto-aprobacion" };
+  }
 }
 
 const SYSTEM_PROMPT = `Eres Sebastian, un asistente para un sistema de control de comida. Analiza el mensaje del usuario y responde SOLO en JSON válido.
@@ -204,6 +311,7 @@ export async function procesarMensaje(req, res) {
               ? `El cliente ya existe en el sistema: Nombre: ${clienteExistente.nombre}, Teléfono: ${clienteExistente.telefono}, ID: ${clienteExistente.id}. Si el mensaje indica crear un pedido, usa este cliente existente.`
               : `No existe un cliente con el teléfono ${origen}. Si el mensaje indica crear un pedido, primero crea el cliente con los datos del mensaje.`;
 
+        // Siempre pedimos JSON estructurado para poder ejecutar acciones también en modoChat
         const openaiPromise = openaiClient.chat.completions.create({
           model: "gpt-4o-mini",
           messages: [
@@ -212,12 +320,12 @@ export async function procesarMensaje(req, res) {
             {
               role: "system",
               content: modoChat
-                ? "Estás en modo CHAT. Responde de manera conversacional y amigable. Si el usuario solicita crear pedidos, clientes o productos, genera las propuestas correspondientes pero también explica qué vas a hacer. Devuelve siempre una respuesta de texto clara."
+                ? "Estás en modo CHAT con el administrador. Si el usuario pide crear/editar/consultar clientes, productos, pedidos o pagos, devuelve la acción correspondiente en JSON válido con confianza >= 0.85 y en 'descripcion' redacta una respuesta amigable. Si es saludo o charla, usa accion 'chat'."
                 : "Estás en modo ACCIÓN. Genera propuestas estructuradas en JSON para ejecutar acciones en el sistema.",
             },
             { role: "user", content: mensaje },
           ],
-          response_format: modoChat ? { type: "text" } : { type: "json_object" },
+          response_format: { type: "json_object" },
           temperature: 0.3,
         });
 
@@ -241,44 +349,13 @@ export async function procesarMensaje(req, res) {
       }
     }
 
-    // Si es modo chat, guardar en historial unificado y devolver respuesta de texto
-    if (modoChat) {
-      const textoRespuesta = response.message.content;
-      try {
-        await prisma.historialConversacion.create({
-          data: {
-            origen: origenHistorial,
-            mensajeUsuario: mensaje,
-            respuestaIA: textoRespuesta,
-            accionPropuesta: "chat",
-            datosPropuesta: {},
-            confianza: 1,
-            aprobado: true,
-            negocioId,
-          },
-        });
-      } catch (error) {
-        console.warn("⚠️ No se pudo guardar chat en historialConversacion:", error.message);
-      }
-
-      console.log("💬 Modo chat: devolviendo respuesta de texto");
-      return res.json({
-        descripcion: textoRespuesta,
-        modoChat: true,
-      });
-    }
-
-    let resultado;
-    try {
-      resultado = JSON.parse(response.message.content);
-    } catch (e) {
-      console.error("❌ Error parseando JSON:", e);
+    let resultado = parsearJsonSeguro(response.message.content);
+    if (!resultado) {
       resultado = {
-        accion: "no_entendido",
-        descripcion: "No pude procesar el mensaje correctamente",
+        accion: modoChat ? "chat" : "no_entendido",
+        descripcion: response.message.content || "No pude procesar el mensaje correctamente",
         datos: {},
-        confianza: 0,
-        error: response.message.content,
+        confianza: modoChat ? 1 : 0,
       };
     }
 
@@ -293,6 +370,34 @@ export async function procesarMensaje(req, res) {
       resultado.datos.clienteNombre = clienteExistente.nombre;
     }
 
+    // Si es modoChat y es una charla/saludo sin acción ejecutable, responder directo
+    if (modoChat && (!ACCIONES_EJECUTABLES_CHAT.has(resultado.accion) || resultado.confianza < 0.85)) {
+      const textoRespuesta = resultado.descripcion || response.message.content || "¡Hola! ¿En qué te ayudo?";
+      try {
+        await prisma.historialConversacion.create({
+          data: {
+            origen: origenHistorial,
+            mensajeUsuario: mensaje,
+            respuestaIA: textoRespuesta,
+            accionPropuesta: resultado.accion || "chat",
+            datosPropuesta: resultado.datos || {},
+            confianza: resultado.confianza || 1,
+            aprobado: true,
+            negocioId,
+          },
+        });
+      } catch (error) {
+        console.warn("⚠️ No se pudo guardar chat en historialConversacion:", error.message);
+      }
+
+      console.log("💬 Modo chat: devolviendo respuesta de texto");
+      return res.json({
+        accion: resultado.accion || "chat",
+        descripcion: textoRespuesta,
+        modoChat: true,
+      });
+    }
+
     let propuesta = null;
     try {
       propuesta = await prisma.propuestaSebastian.create({
@@ -301,7 +406,7 @@ export async function procesarMensaje(req, res) {
           origen: origenHistorial,
           accion: resultado.accion,
           descripcion: resultado.descripcion,
-          datos: resultado.datos,
+          datos: resultado.datos || {},
           confianza: resultado.confianza,
           estado: "PENDIENTE",
           negocioId,
@@ -313,52 +418,23 @@ export async function procesarMensaje(req, res) {
 
     const accionesCriticas = ["eliminar_cliente", "eliminar_producto", "cancelar_pedido"];
     const esAccionCritica = accionesCriticas.includes(resultado.accion);
-    const confianzaAlta = resultado.confianza > 0.85;
+    const confianzaAlta = resultado.confianza >= 0.85;
     let autoAprobadaOk = false;
+    let resultadoEjecucion = null;
+    let errorEjecucion = null;
 
-    if (confianzaAlta && !esAccionCritica && resultado.accion !== "no_entendido") {
+    if (confianzaAlta && !esAccionCritica && resultado.accion !== "no_entendido" && resultado.accion !== "chat") {
       console.log(`✅ Auto-aprobando propuesta (confianza: ${resultado.confianza})`);
 
       try {
-        let resultadoEjecucion;
-        switch (resultado.accion) {
-          case "crear_cliente":
-            resultadoEjecucion = await ejecutarCrearCliente(resultado.datos, negocioId);
-            break;
-          case "editar_cliente":
-            resultadoEjecucion = await ejecutarEditarCliente(resultado.datos, negocioId);
-            break;
-          case "crear_producto":
-            resultadoEjecucion = await ejecutarCrearProducto(resultado.datos, negocioId);
-            break;
-          case "crear_productos":
-            resultadoEjecucion = await ejecutarCrearProductos(resultado.datos, negocioId);
-            break;
-          case "editar_producto":
-            resultadoEjecucion = await ejecutarEditarProducto(resultado.datos, negocioId);
-            break;
-          case "crear_pedido":
-            resultadoEjecucion = await ejecutarCrearPedido(resultado.datos, negocioId);
-            break;
-          case "editar_pedido":
-            resultadoEjecucion = await ejecutarEditarPedido(resultado.datos, negocioId);
-            break;
-          case "venta_anonima":
-            resultadoEjecucion = await ejecutarVentaAnonima(resultado.datos, negocioId);
-            break;
-          case "registrar_pago":
-            resultadoEjecucion = await ejecutarRegistrarPago(resultado.datos, negocioId);
-            break;
-          default:
-            resultadoEjecucion = { tipo: "no_ejecutado", razon: "Accion no soportada para auto-aprobacion" };
-        }
+        resultadoEjecucion = await ejecutarAccionPorNombre(resultado.accion, resultado.datos || {}, negocioId);
 
         if (propuesta) {
           await prisma.propuestaSebastian.update({
             where: { id: propuesta.id },
             data: {
               estado: resultadoEjecucion?.tipo === "ignorado" ? "RECHAZADA" : "APROBADA",
-              datosEjecutados: resultado.datos,
+              datosEjecutados: resultado.datos || {},
               resultado: resultadoEjecucion,
               ejecutadaAt: new Date(),
               autoAprobada: resultadoEjecucion?.tipo !== "ignorado",
@@ -379,6 +455,7 @@ export async function procesarMensaje(req, res) {
           console.warn("⚠️ No se pudo enviar notificación:", error.message);
         }
       } catch (error) {
+        errorEjecucion = error.message;
         console.error("❌ Error en auto-ejecución:", error);
         if (propuesta) {
           await prisma.propuestaSebastian.update({
@@ -392,15 +469,21 @@ export async function procesarMensaje(req, res) {
       }
     }
 
+    const respuestaFinal = errorEjecucion
+      ? `No pude completar "${resultado.descripcion}" en el sistema: ${errorEjecucion}`
+      : autoAprobadaOk
+        ? formatearResultadoEjecucion(resultado.accion, resultadoEjecucion, resultado.descripcion)
+        : resultado.descripcion;
+
     // Guardar SIEMPRE en historialConversacion (auto-aprobada o pendiente)
     try {
       await prisma.historialConversacion.create({
         data: {
           origen: origenHistorial,
           mensajeUsuario: mensaje,
-          respuestaIA: resultado.descripcion,
+          respuestaIA: respuestaFinal,
           accionPropuesta: resultado.accion,
-          datosPropuesta: resultado.datos,
+          datosPropuesta: resultado.datos || {},
           confianza: resultado.confianza,
           aprobado: autoAprobadaOk ? true : null,
           negocioId,
@@ -423,7 +506,22 @@ export async function procesarMensaje(req, res) {
       }
     }
 
-    res.json(resultado);
+    if (modoChat) {
+      return res.json({
+        accion: resultado.accion,
+        ejecutada: autoAprobadaOk,
+        resultado: resultadoEjecucion,
+        descripcion: respuestaFinal,
+        modoChat: true,
+      });
+    }
+
+    res.json({
+      ...resultado,
+      ejecutada: autoAprobadaOk,
+      resultado: resultadoEjecucion,
+      descripcion: respuestaFinal,
+    });
   } catch (error) {
     console.error("❌ Error en Sebastian:", error);
     res.status(500).json({ error: error.message || "Error al procesar mensaje con Sebastian" });
@@ -484,10 +582,8 @@ export async function webhookWhatsApp(req, res) {
       response = await useOllama(Body);
     }
 
-    let resultado;
-    try {
-      resultado = JSON.parse(response.message.content);
-    } catch (e) {
+    let resultado = parsearJsonSeguro(response.message.content);
+    if (!resultado) {
       resultado = {
         accion: "no_entendido",
         descripcion: "No pude procesar tu mensaje. Por favor sé más específico.",
@@ -502,8 +598,8 @@ export async function webhookWhatsApp(req, res) {
         origen: From,
         accion: resultado.accion,
         descripcion: resultado.descripcion,
-        datos: resultado.datos,
-        confianza: resultado.confianza,
+        datos: resultado.datos || {},
+        confianza: resultado.confianza || 0,
         estado: "PENDIENTE",
         respuestaIA: response.message.content,
         negocioId: req.negocioId || 1,
@@ -568,63 +664,18 @@ export async function aprobarPropuesta(req, res) {
     }
 
     const negocioId = req.negocioId || 1;
-    const datos = corregirDatos || propuesta.datos;
+    const datos = corregirDatos || propuesta.datos || {};
 
     let resultado;
-    switch (propuesta.accion) {
-      case "crear_cliente":
-        resultado = await ejecutarCrearCliente(datos, negocioId);
-        break;
-      case "editar_cliente":
-        resultado = await ejecutarEditarCliente(datos, negocioId);
-        break;
-      case "eliminar_cliente":
-        resultado = await ejecutarEliminarCliente(datos, negocioId);
-        break;
-      case "crear_producto":
-        resultado = await ejecutarCrearProducto(datos, negocioId);
-        break;
-      case "crear_productos":
-        resultado = await ejecutarCrearProductos(datos, negocioId);
-        break;
-      case "editar_producto":
-        resultado = await ejecutarEditarProducto(datos, negocioId);
-        break;
-      case "eliminar_producto":
-        resultado = await ejecutarEliminarProducto(datos, negocioId);
-        break;
-      case "crear_pedido":
-        resultado = await ejecutarCrearPedido(datos, negocioId);
-        break;
-      case "editar_pedido":
-        resultado = await ejecutarEditarPedido(datos, negocioId);
-        break;
-      case "cancelar_pedido":
-        resultado = await ejecutarCancelarPedido(datos, negocioId);
-        break;
-      case "venta_anonima":
-        resultado = await ejecutarVentaAnonima(datos, negocioId);
-        break;
-      case "registrar_pago":
-        resultado = await ejecutarRegistrarPago(datos, negocioId);
-        break;
-      case "consultar_clientes":
-        resultado = await ejecutarConsultarClientes(datos, negocioId);
-        break;
-      case "consultar_productos":
-        resultado = await ejecutarConsultarProductos(datos, negocioId);
-        break;
-      case "consultar_deudas":
-        resultado = await ejecutarConsultarDeudas(datos, negocioId);
-        break;
-      case "consulta_general":
-        resultado = { tipo: "consulta_general", respuesta: "Consulta procesada - ver resultado en datos", datos };
-        break;
-      case "no_entendido":
-        resultado = { tipo: "no_entendido", razon: datos.razon };
-        break;
-      default:
+    if (propuesta.accion === "consulta_general") {
+      resultado = { tipo: "consulta_general", respuesta: "Consulta procesada - ver resultado en datos", datos };
+    } else if (propuesta.accion === "no_entendido") {
+      resultado = { tipo: "no_entendido", razon: datos.razon };
+    } else {
+      resultado = await ejecutarAccionPorNombre(propuesta.accion, datos, negocioId);
+      if (resultado?.tipo === "no_ejecutado") {
         return res.status(400).json({ error: `Acción no soportada: ${propuesta.accion}` });
+      }
     }
 
     await prisma.propuestaSebastian.update({
